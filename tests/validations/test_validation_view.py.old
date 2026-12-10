@@ -1,0 +1,90 @@
+import json
+from types import SimpleNamespace
+import pytest
+
+from url_checker.main import views
+from url_checker.main.enums import JobStatus, JobTypeCode, ValidityStatus
+
+
+@pytest.fixture
+def auth():
+    return {"Authorization": "Bearer test-token"}  # match require_api_token
+
+
+@pytest.fixture
+def chain(monkeypatch):
+    calls = []
+    wf = SimpleNamespace(apply_async=lambda: calls.append("started"))
+    job2 = SimpleNamespace(id=2, type_code=JobTypeCode.REACHABILITY_CHECK.value, status=JobStatus.PENDING.value)
+    job3 = SimpleNamespace(id=3, type_code=JobTypeCode.SECURITY_CHECK.value, status=JobStatus.PENDING.value)
+    monkeypatch.setattr(views, "create_analysis_chain", lambda analysis_id: (job2, job3, wf))
+    return calls
+
+
+def post_raw(client, auth, raw):
+    return client.post("/urls", data=raw, content_type="application/json", headers=auth)
+
+
+@pytest.mark.parametrize("raw", [
+    "{}", "null", "[]", "not json",
+    '["url"]',            # currently 500: payload.get on a list
+    '"my url"',           # currently 500: substring match then .get on str
+    "42",                 # currently 500: TypeError on `in`
+    '{"url": null}', '{"url": 123}', '{"url": ""}',
+    '{"url": " http://a.com"}', '{"url": "http://a.com/\\u202e"}',
+    '{"url": "http://a.com", "extra": 1}',
+])
+def test_bad_payloads_return_400(client, auth, chain, raw):
+    r = post_raw(client, auth, raw)
+    assert r.status_code == 400
+    assert "error" in r.get_json()
+
+
+@pytest.mark.parametrize("url", [
+    "file:///etc/passwd", "javascript:alert(1)", "https://:80",
+    "https://u:p@a.com", "http://a.com:0", "example.com",
+])
+def test_validator_rejection_is_201_with_failed_job(client, auth, chain, url):
+    r = post_raw(client, auth, json.dumps({"url": url}))
+    assert r.status_code == 201
+    body = r.get_json()
+    j = body["jobs"]
+    assert j["job1_validation"]["is_valid"] is False
+    assert j["job1_validation"]["status"] == JobStatus.FAILED.value
+    assert j["job1_validation"]["validity_status"] == ValidityStatus.INVALID.value
+    assert j["job2_reachability"]["status"] == JobStatus.SKIPPED.value
+    assert j["job3_security"]["status"] == JobStatus.SKIPPED.value
+    assert body["message"] == "URL is invalid"
+    assert chain == []                      # nothing was queued
+
+
+def test_valid_http_starts_chain(client, auth, chain):
+    r = post_raw(client, auth, json.dumps({"url": "https://example.com"}))
+    assert r.status_code == 201
+    assert r.get_json()["jobs"]["job1_validation"]["validity_status"] == ValidityStatus.VALID_HTTP.value
+    assert chain == ["started"]
+
+
+def test_valid_non_http_skips_chain(client, auth, chain):
+    r = post_raw(client, auth, json.dumps({"url": "ftp://example.com/x"}))
+    j = r.get_json()["jobs"]
+    assert j["job1_validation"]["validity_status"] == ValidityStatus.VALID_NON_HTTP.value
+    assert j["job2_reachability"]["status"] == JobStatus.SKIPPED.value
+    assert chain == []
+
+
+@pytest.mark.xfail(reason="dedupe uses raw URL; should use validator.normalized_url", strict=True)
+def test_equivalent_urls_share_one_entry(client, auth, chain):
+    a = post_raw(client, auth, json.dumps({"url": "HTTP://Example.COM"})).get_json()
+    b = post_raw(client, auth, json.dumps({"url": "http://example.com/"})).get_json()
+    assert a["url_uuid"] == b["url_uuid"]
+
+
+def test_chain_failure_does_not_leak_or_stick(client, auth, monkeypatch, chain):
+    def boom():
+        raise RuntimeError("broker down: amqp://user:secret@host")
+    monkeypatch.setattr(views, "create_analysis_chain",
+                        lambda i: (SimpleNamespace(id=2), SimpleNamespace(id=3), SimpleNamespace(apply_async=boom)))
+    r = post_raw(client, auth, json.dumps({"url": "https://example.com"}))
+    assert r.status_code >= 500
+    assert "secret" not in r.get_data(as_text=True)
