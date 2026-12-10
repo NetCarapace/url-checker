@@ -157,8 +157,10 @@ new_package = ""
 # RULES
 ########################################################################################
 
+.ONESHELL:
 .SILENT:
-.PHONY: configure_repo_dev \
+.PHONY: show-env \
+		configure_repo_dev \
 		clean \
 		testclean \
 		distclean \
@@ -170,6 +172,9 @@ new_package = ""
 
 # Init
 ########################################################################################
+show-env:
+	@env | grep '^URLCHECKER_' | sed -E 's/^([^=]*(PASS|TOKEN|KEY|SECRET)[^=]*)=.*/\1=***/'
+
 configure_repo_dev: install-dev
 # TODO Help the User to create the .envdev and .env files
 	uv sync --locked; \
@@ -359,7 +364,7 @@ release: build publish
 
 # Various Helpers
 run_dev_infra:
-	cd docker && docker compose up -d
+	cd docker && docker compose up -d --force-recreate
 	echo "To run adminer, provide password for sudo ..."
 	sudo systemctl start apache2.service
 
@@ -375,12 +380,9 @@ stop_dev_infra:
 # Test
 ########################################################################################
 # Unit tests
-test_units: run_dev_infra
-	uv run python tests/run_tests.py
-	# Stop test infra
-	cd docker && docker compose down
-	echo "To stop adminer, provide password for sudo ..."
-	sudo systemctl stop apache2.service
+test_units:
+	uv run pytest
+
 ########################################################################################
 
 # Integration tests
