@@ -108,6 +108,7 @@ def new_url():
     # Step 1: Quick first validation input with Marshmallow (Job1)
     # -> early escape
     schema = URLValidationSchema()
+
     try:
         data = schema.load(request.get_json())
     except ValidationError as e:
@@ -165,7 +166,7 @@ def new_url():
         log.info(f"Running Job1 {job1.id} synchronously...")
 
         # Perform validation
-        validation_result = validate_url(url)
+        validation_result = validate_url(url, settings)
 
         # Create result
         result = Result(

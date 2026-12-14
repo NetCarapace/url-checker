@@ -48,12 +48,12 @@ class Settings(BaseSettings):
     # Your application settings
     # ...
     ##
-    rabbitmq_server: str = "172.20.0.10"
+    rabbitmq_server: str = "127.0.0.1"
     rabbitmq_default_user: str = "guest"
     rabbitmq_default_pass: str = "guest"
     rabbitmq_vhost: str = ""
 
-    mysql_server: str = "172.20.0.20"
+    mysql_server: str = "127.0.0.1"
     # !!! Default to None because in Prod we do not want this to be set !!!
     # Database and User should already exist and created beforehand
     # Dev facility
@@ -72,6 +72,9 @@ class Settings(BaseSettings):
 
     # Job type configurations with defaults
     job_types_config: JobTypesConfig = Field(default_factory=JobTypesConfig)
+
+    # Validation tweaks
+    allow_fancy_hosts: bool = False
 
     # def __init__(self, _secrets_dir = "/var/run"):
     #    super()
@@ -102,6 +105,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="URLCHECKER_",
         env_nested_delimiter="__",  # Allows URLCHECKER_JOB_TYPES_CONFIG__VALIDATION__TIMEOUT_SECONDS
+        env_file=".env",
         json_file=JSON_FILE_PATH,
         json_file_encoding="utf-8",
         extra="ignore",  # Ignore extra fields in JSON/env
