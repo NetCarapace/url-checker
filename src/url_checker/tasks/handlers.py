@@ -13,6 +13,7 @@ from url_checker.main.models import (
     Job,
 )
 from url_checker.tasks.helpers import (
+    finalize_analysis,
     handle_reachability_success,
     handle_security_success,
 )
@@ -70,10 +71,7 @@ def job_executor_success_handler(sender=None, result=None, **kwargs):
 
         # If this is Job3 (Security Check), mark analysis as complete
         if job_type_code == JobTypeCode.SECURITY_CHECK.value:
-            url_entry.last_completed_analysis_id = job.analysis_id
-            url_entry.last_completed_analysis_utc = datetime.now(timezone.utc)
-            url_entry.analysis_in_progress = False
-            url_entry.update_db(False)
+            finalize_analysis(url_entry, job.analysis_id)
             log.info(f"Analysis {job.analysis_id} marked as complete")
 
         db.session.commit()

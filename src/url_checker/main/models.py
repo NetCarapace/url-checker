@@ -279,24 +279,33 @@ class Analysis(Base):
 
     # Private methods
     def _get_job_by_type_code(self, job_type_code):
-        if not self.jobs:
-            return
-        # Should be fine as we have ony one job of type_code for each analysis
-        job = [job for job in self.jobs if job.type_code == job_type_code][0]
-        return job
+        # It should take into account when not all Jobs exists (Job2 or Job3 never launched due to previous Jobs status)
+        return next(
+            (job for job in self.jobs if job.type_code == job_type_code),
+            None,
+        )
+
+    def _get_result_field(self, job_type_code, field):
+        job = self._get_job_by_type_code(job_type_code)
+        if job is None or job.result is None:
+            return None
+        return getattr(job.result, field)
 
     # Public methods
     def get_validity_status(self):
-        job = self._get_job_by_type_code(JobTypeCode.VALIDATION_CHECK.value)
-        return job.result.validity_status if job.result is not None else None
+        return self._get_result_field(
+            JobTypeCode.VALIDATION_CHECK.value, "validity_status"
+        )
 
     def get_reachability_status(self):
-        job = self._get_job_by_type_code(JobTypeCode.REACHABILITY_CHECK.value)
-        return job.result.reachability_status if job.result is not None else None
+        return self._get_result_field(
+            JobTypeCode.REACHABILITY_CHECK.value, "reachability_status"
+        )
 
     def get_security_status(self):
-        job = self._get_job_by_type_code(JobTypeCode.SECURITY_CHECK.value)
-        return job.result.security_status if job.result is not None else None
+        return self._get_result_field(
+            JobTypeCode.SECURITY_CHECK.value, "security_status"
+        )
 
     def to_dict(self):
         # TODO use the jobs.dict
@@ -316,11 +325,11 @@ class Analysis(Base):
 
         return {
             "analysis_id": self.id,
-            "url_id": self.url.id,
+            "url_id": self.url_id,
             "url": self.url.name if self.url else None,
             "uuid": self.url.uuid if self.url else None,
             "datetime_utc": (
-                self.datetime_utc.isoformat() if self.datetime_utc else None,
+                self.datetime_utc.isoformat() if self.datetime_utc else None
             ),
             "jobs_id": [job.id for job in self.jobs] if self.jobs else [],
             "jobs_data": jobs_data,
@@ -470,25 +479,22 @@ class Job(Base):
             "analysis_id": self.analysis_id if self.analysis_id else None,
             "status": self.status,
             "job_type_config": JobTypeCode.get_config(self.type_code).to_dict(),
+            "result_id": self.result.id if self.result else None,
             "result": (
                 self.result.synthesis if self.result and self.result.synthesis else None
             ),
         }
         if verbose:
-            data["verbose_status"] = (
-                {
-                    "is_completed": self.is_completed,
-                    "is_active": self.is_active,
-                    "status_label": JobStatus.get_label(self.status),
-                    "status_description": JobStatus.get_description(self.status),
-                    "start_utc": (
-                        self.start_utc.isoformat() if self.start_utc else None,
-                    ),
-                    "end_utc": (self.end_utc.isoformat() if self.end_utc else None,),
-                    "duration_seconds": self.duration_seconds,
-                    "error_logs": self.error_logs if self.error_logs else None,
-                },
-            )
+            data["verbose_status"] = {
+                "is_completed": self.is_completed,
+                "is_active": self.is_active,
+                "status_label": JobStatus.get_label(self.status),
+                "status_description": JobStatus.get_description(self.status),
+                "start_utc": self.start_utc.isoformat() if self.start_utc else None,
+                "end_utc": self.end_utc.isoformat() if self.end_utc else None,
+                "duration_seconds": self.duration_seconds,
+                "error_logs": self.error_logs if self.error_logs else None,
+            }
         if include_result and self.result:
             # When we have actual results check because maybe we need to unpack
             # to dict here
@@ -566,10 +572,8 @@ class Result(Base):
             "security_status": self.security_status,
         }
         if verbose:
-            data["verbose_status"] = (
-                {
-                    "raw_error": self.raw_error,
-                    "raw_output": self.raw_output,
-                },
-            )
+            data["verbose_status"] = {
+                "raw_error": self.raw_error,
+                "raw_output": self.raw_output,
+            }
         return data

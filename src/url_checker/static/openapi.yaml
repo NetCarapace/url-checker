@@ -852,8 +852,20 @@ components:
         analysis_id:
           type: integer
           example: 6
+        result_id:
+          type: integer
+          example: 42
         job_type_config:
           $ref: '#/components/schemas/JobTypeConfig'
+        result:
+          type: object
+          properties:
+            error:
+              type: string
+              example: "Invalid Scheme: 'javascript' is not supported"
+        status:
+            type: string
+            example: "SUCCESS"
         is_completed:
           type: boolean
           example: true
@@ -871,18 +883,21 @@ components:
           type: integer
           nullable: true
           example: 2
+        result_id:
+          type: integer
+          example: 42
         status:
           type: string
           example: "SUCCESS"
         result:
-          type: string
+          type: object
           nullable: true
           description: Stringified result output
-          example: "{'scheme': 'https', 'domain': 'www.google.fr', 'path': '', 'is_http': True, 'is_ip_address': False, 'has_port': False, 'port': None, 'security_flags': []}"
-        error:
-          type: string
-          description: Error logs if job failed
-          example: ""
+          properties:
+            error:
+              type: string
+              description: Error logs if job failed
+              example: "Invalid Scheme: 'javascript' is not supported"
         start_utc:
           type: array
           items:

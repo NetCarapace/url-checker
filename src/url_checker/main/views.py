@@ -20,6 +20,7 @@ from url_checker.main.models import URL, Analysis, Job, Result
 from url_checker.main.schema import URLValidationSchema
 from url_checker.main.validators import validate_url
 from url_checker.settings.settings import settings
+from url_checker.tasks.helpers import finalize_analysis
 from url_checker.tasks.manager import create_analysis_chain
 
 
@@ -180,25 +181,22 @@ def new_url():
 
         # Update job1
         job1.end_utc = datetime.now(timezone.utc)
-
-        if validation_result.is_valid:
-            job1.status = JobStatus.SUCCESS.value
-            log.info(
-                f"Job1 {job1.id} completed successfully: {validation_result.validity_status}"
-            )
-        else:
-            job1.status = JobStatus.FAILED.value
-            job1.error_logs = validation_result.error_message or "Validation failed"
-            log.warning(f"Job1 {job1.id} failed: {validation_result.error_message}")
+        job1.status = JobStatus.SUCCESS.value
+        if not validation_result.is_valid:
+            job1.error_logs = ""
 
         # Step 6: If valid, create and start Job2+Job3 chain
-        if validation_result.is_valid:
-            # Check if it's HTTP (only HTTP URLs get reachability + security checks)
-            if validation_result.validity_status == ValidityStatus.VALID_HTTP.value:
-                log.info("URL is valid HTTP, creating Job2+Job3 chain...")
+        needs_chain = (
+            validation_result.is_valid
+            and validation_result.validity_status == ValidityStatus.VALID_HTTP.value
+        )
 
-                # Create and start chain asynchronously
-                job2, job3, workflow = create_analysis_chain(analysis.id)
+        if needs_chain:
+            log.info("URL is valid HTTP, creating Job2+Job3 chain...")
+            job2, job3, workflow = create_analysis_chain(analysis.id)
+        else:
+            finalize_analysis(url_entry, analysis.id, job1.end_utc)
+
         db.session.commit()
     except Exception as e:
         # All Jobs and Analysis that were in the process of creation are not destroyed
@@ -256,7 +254,7 @@ def new_url():
             "job3_security": {
                 "id": job3.id if job3 else None,
                 "type_code": (
-                    job3.type_code if job2 else JobTypeCode.SECURITY_CHECK.value
+                    job3.type_code if job3 else JobTypeCode.SECURITY_CHECK.value
                 ),
                 "status": job3.status if job3 else JobStatus.SKIPPED.value,
             },
@@ -299,7 +297,7 @@ def one_url(uuid):
 def all_analyses():
     if request.method == "GET":
         analyses = Analysis.get_all()
-        response = {"jobs": [analysis.to_dict() for analysis in analyses]}
+        response = {"analyses": [analysis.to_dict() for analysis in analyses]}
         return jsonify(response), 200
     else:
         num_deleted = Analysis.delete_all_from_table()
@@ -323,7 +321,7 @@ def one_analysis(analysis_id):
             "data": analysis.to_dict(),
         }
     else:
-        Analysis.delete_from_db()
+        analysis.delete_from_db()
         response = {"message": "Analysis deleted"}
 
     return jsonify(response), 200
@@ -358,7 +356,7 @@ def one_job(job_id):
     if request.method == "GET":
         response = job.to_dict(verbose=verbose, include_result=include_result)
     else:
-        Job.delete_from_db()
+        job.delete_from_db()
         response = {"message": "Job deleted"}
 
     return response, 200
@@ -398,7 +396,7 @@ def one_result(result_id):
     if request.method == "GET":
         response = result.to_dict(verbose)
     else:
-        Result.delete_from_db()
+        result.delete_from_db()
         response = {"message": "Job deleted"}
 
     return response, 200

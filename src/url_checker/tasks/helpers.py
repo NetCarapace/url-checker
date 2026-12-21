@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -16,6 +17,17 @@ from url_checker.main.enums import (
     SecurityStatus,
 )
 from url_checker.main.models import Result
+
+
+def finalize_analysis(url_entry, analysis_id, completed_utc=None):
+    """Mark an analysis as the URL's last completed analysis.
+
+    Does not commit: the caller owns the transaction.
+    """
+    url_entry.last_completed_analysis_id = analysis_id
+    url_entry.last_completed_analysis_utc = completed_utc or datetime.now(timezone.utc)
+    url_entry.analysis_in_progress = False
+    url_entry.update_db(False)
 
 
 def build_command(job_type_code: str, config, url_normalized: str):
