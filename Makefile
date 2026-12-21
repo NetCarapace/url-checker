@@ -24,6 +24,12 @@ GREEN := \033[1;32m
 RED := \033[31m
 BOLD_GREEN := \033[1;32m
 
+UV_VERSION :=
+UV ?= uv
+export UV_PROJECT_ENVIRONMENT := $(CURDIR)/.venv
+VERSION_FILE ?= VERSION
+PACKAGE_VERSION := $(strip $(shell cat $(VERSION_FILE) 2>/dev/null))
+
 ########################################################################################
 # PREAMBLE - OS AND DEPENDENCY CHECKS
 ########################################################################################
@@ -70,7 +76,6 @@ else
     UV_VERSION := $(shell uv --version 2>/dev/null)
     $(info ✅ uv found: $(UV_VERSION))
 endif
-UV_VERSION :=
 
 
 ########################################################################################
@@ -134,7 +139,6 @@ endif
 # Build intermediary variables
 # We currently use the debian convention at some level
 # Even if our package is not really a debian package yet
-PACKAGE_VERSION = $(shell cat VERSION)
 PACKAGE_PYTHON = $(shell cat .python-version)
 PACKAGE_SUFFIX = deployment-bundle.tar.gz
 PACKAGE_FULLNAME = ${PACKAGENAME}_v${PACKAGE_VERSION}_Python${PACKAGE_PYTHON}-${PACKAGE_SUFFIX}
@@ -177,24 +181,24 @@ show-env:
 
 configure_repo_dev: install-dev
 # TODO Help the User to create the .envdev and .env files
-	uv sync --locked; \
+	$(UV) sync --locked; \
 	echo "${venv_command}"; \
-	uv run pip3 list; \
+	$(UV) run python3 -m pip list; \
 	go_to_install="N"; \
 	if [ ${automatic} = "N" ]; then \
 		echo "Reply Y if and only if the pip3 list output above is consistent and does not display system packages !"; \
 		echo "Ctrl+C to escape ..."; \
 		read -p "Do you want to install other specific dependencies from specific requirement files with pip ? (Y/N) " go_to_install; \
 		if [ $$go_to_install = "Y" ] || [ $$go_to_install = "y" ]; then \
-			uv run pip3 install -r requirements-dev.txt -e .; \
+			$(UV) run python3 -m pip install -r requirements-dev.txt -e .; \
 		else \
 			echo "Tweak requirements-dev.txt skipped"; \
 		fi; \
 	fi;
-	uv run pre-commit install; \
-	uv run pre-commit autoupdate; \
+	$(UV) run pre-commit install; \
+	$(UV) run pre-commit autoupdate; \
 	echo "Initial pre-commit run"; \
-	uv run pre-commit run --all-files; \
+	$(UV) run pre-commit run --all-files; \
 	echo "Virtual environment created, local repo configured with pre-commit hooks."; \
 	cd /tmp; \
 	# git clone TODO ADD Github stuff
@@ -204,28 +208,28 @@ configure_repo_dev: install-dev
 # Dependencies
 # -dev suffixes means we specifically manage dependencies present only in Dev Environment
 install_deps:
-	uv pip install pip
-	uv venv --seed
-	uv sync --locked
+	$(UV) pip install pip
+	$(UV) venv --seed
+	$(UV) sync --locked
 
 install-dev:
-	uv pip install pip
-	uv venv --seed
-	uv sync --dev --locked
+	$(UV) pip install pip
+	$(UV) venv --seed
+	$(UV) sync --dev --locked
 
 add_newdep:
-	uv add $(new_package)
+	$(UV) add $(new_package)
 
 add_newdep-dev:
-	uv add --dev $(new_package)
+	$(UV) add --dev $(new_package)
 
 update_deps:
-	uv lock --upgrade
-	uv sync --locked
+	$(UV) lock --upgrade
+	$(UV) sync --locked
 
 update_deps-dev:
-	uv lock --upgrade
-	uv sync --dev --locked
+	$(UV) lock --upgrade
+	$(UV) sync --dev --locked
 
 ########################################################################################
 
@@ -236,11 +240,11 @@ new_migration: run_dev_infra
 	read wait_for_me; \
 	echo "Waiting 5 seconds for database available..."
 	sleep 5
-	uv run flask db upgrade --directory src/$(PACKAGENAME)/migrations
+	$(UV) run flask db upgrade --directory src/$(PACKAGENAME)/migrations
 	echo "Database created if not existed, previous migrations applied"
-	uv run flask db migrate --directory src/$(PACKAGENAME)/migrations
+	$(UV) run flask db migrate --directory src/$(PACKAGENAME)/migrations
 	echo "New migration created if new model found"
-	uv run flask db upgrade --directory src/$(PACKAGENAME)/migrations
+	$(UV) run flask db upgrade --directory src/$(PACKAGENAME)/migrations
 	sleep 1
 	echo "New migrations applied"
 	# Stop test infra
@@ -252,7 +256,7 @@ migrate_db: run_dev_infra
 	echo "Waiting 5 seconds for database available..."
 	sleep 5
 	# In prod, we should early escape if user and database does not exist because we cannot use root password !
-	uv run flask db upgrade --directory src/$(PACKAGENAME)/migrations
+	$(UV) run flask db upgrade --directory src/$(PACKAGENAME)/migrations
 	sleep 1
 	echo "Database created if not existed, migrations applied"
 	# Stop test infra
@@ -268,13 +272,13 @@ init_migrations: nuke_db
 	cd docker && docker compose up -d
 	echo "Waiting 10 seconds for data init ..."
 	sleep 10
-	uv run flask db init --multidb --directory src/$(PACKAGENAME)/migrations
+	$(UV) run flask db init --multidb --directory src/$(PACKAGENAME)/migrations
 	echo "Dummy Database Initialisation done"
 	cp contrib/env.py.custom src/$(PACKAGENAME)/migrations/env.py
 	echo "env.py patched"
-	uv run flask db migrate -m "Initial migration" --directory src/$(PACKAGENAME)/migrations
+	$(UV) run flask db migrate -m "Initial migration" --directory src/$(PACKAGENAME)/migrations
 	echo "Initial migration created"
-	uv run flask db upgrade --directory src/$(PACKAGENAME)/migrations
+	$(UV) run flask db upgrade --directory src/$(PACKAGENAME)/migrations
 	echo "First upgrade"
 	# Stop test infra
 	cd docker && docker compose down
@@ -290,7 +294,7 @@ init_migrations: nuke_db
 run: run_dev_infra
 	echo "Waiting 5 seconds for database available..."
 	sleep 5
-	uv run flask db upgrade --directory src/$(PACKAGENAME)/migrations
+	$(UV) run flask db upgrade --directory src/$(PACKAGENAME)/migrations
 	sleep 1
 	./run_devloc_app.sh
 	# Stop test infra (not functionnal yet, might need utilities scripts)
@@ -305,23 +309,24 @@ build: update_deps clean
 	trap '$(MAKE) configure_repo_dev' EXIT \
 	# Export uv.lock to requirements-build.txt for downloading \
 	echo "Create requirements-build.txt"; \
-	uv export \
-		--format requirements.txt \
-		--no-hashes \
+	$(UV) export \
 		--frozen \
-		--no-editable \
-		--no-emit-project > requirements-build.txt; \
+		--no-dev \
+		--no-emit-project \
+		--no-hashes \
+		--format requirements.txt \
+		--no-editable > requirements-build.txt; \
 	# Export all wheel \
 	echo "Download wheel"; \
 	mkdir -p offline-wheels; \
 	# Download ONLY the locked dependencies for this project \
-	uv run pip download \
+	$(UV) run python3 -m pip download \
 		-r requirements-build.txt \
 		--dest offline-wheels/ \
 		--prefer-binary \
 	# Add build package tools \
 	# python3 -m pip download setuptools wheel pip --dest offline-wheels/ \
-	python3 -m pip download \
+	$(UV) run python3 -m pip download \
 		setuptools \
 		--dest offline-wheels \
 		--prefer-binary \
@@ -369,7 +374,7 @@ run_dev_infra:
 	sudo systemctl start apache2.service
 
 run_dev_worker:
-	uv run celery -A celery_worker.celery worker --loglevel=info
+	$(UV) run celery -A celery_worker.celery worker --loglevel=info
 
 stop_dev_infra:
 	cd docker && docker compose down
@@ -381,14 +386,13 @@ stop_dev_infra:
 ########################################################################################
 # Unit tests
 test_units:
-	uv run pytest
+	$(UV) run pytest
 
 ########################################################################################
 
 # Integration tests
 test_one_post_testinstance:
 	echo "Facility for testing a specific (faulty ?) endpoint on test..."
-	read -s -p "API-TOKEN Token: " API_TOKEN; \
 	curl -X POST \
 		-H "Authorization: Bearer $$API_TOKEN" \
 		-H "Content-Type: application/json" \
@@ -399,6 +403,48 @@ test_one_post_testinstance:
 		-H "Content-Type: application/json" \
 		-d @tests/test_while_running_valid_reachable_malicious_1.json \
 		${URLCHECKER_TESTURL}/main/urls; \
+	curl -X POST \
+		-H "Authorization: Bearer $$API_TOKEN" \
+		-H "Content-Type: application/json" \
+		-d @tests/test_while_running_fancy.json \
+		${URLCHECKER_TESTURL}/main/urls; \
+
+test_one_get_testinstance:
+	echo "Facility for testing a specific (faulty ?) endpoint on test..."
+	echo ""
+	read -p "UUID: " UUID; \
+	curl \
+		-H "Authorization: Bearer $$API_TOKEN" \
+		-H "Content-Type: application/json" \
+		${URLCHECKER_TESTURL}/main/urls/$$UUID
+
+test_get_all_urls_testinstance:
+	echo "Facility for testing a specific (faulty ?) endpoint on test..."
+	curl \
+		-H "Authorization: Bearer $$API_TOKEN" \
+		-H "Content-Type: application/json" \
+		${URLCHECKER_TESTURL}/main/urls/all
+
+test_get_all_analyses_testinstance:
+	echo "Facility for testing a specific (faulty ?) endpoint on test..."
+	curl \
+		-H "Authorization: Bearer $$API_TOKEN" \
+		-H "Content-Type: application/json" \
+		${URLCHECKER_TESTURL}/main/analyses/all
+
+test_get_all_jobs_testinstance:
+	echo "Facility for testing a specific (faulty ?) endpoint on test..."
+	curl \
+		-H "Authorization: Bearer $$API_TOKEN" \
+		-H "Content-Type: application/json" \
+		${URLCHECKER_TESTURL}/main/jobs/all
+
+test_get_all_results_testinstance:
+	echo "Facility for testing a specific (faulty ?) endpoint on test..."
+	curl \
+		-H "Authorization: Bearer $$API_TOKEN" \
+		-H "Content-Type: application/json" \
+		${URLCHECKER_TESTURL}/main/results/all
 
 test_one_post_while_running:
 # Add a dep on "run" and possibly check in run recipe that the webapp is not already up
@@ -598,7 +644,7 @@ test_while_running:
 # Housekeeping #
 ################
 format_and_lint:
-	uv run pre-commit run --all-files --show-diff-on-failure --verbose;
+	$(UV) run pre-commit run --all-files --show-diff-on-failure --verbose;
 
 bump_version: VERSION
 ifeq (${version_repo},"0.0.0")
@@ -620,7 +666,7 @@ else
 	sed -i "s/.*version =.*/version = \"${version_repo}\"/" "pyproject.toml"
 
 	@echo "🔒 Updating uv.lock..."
-	uv lock
+	$(UV) lock
 
 	@echo "📦 Staging changes..."
 	git add VERSION

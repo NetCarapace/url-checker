@@ -2,3 +2,4 @@
 # As well to setup build environment tools.
 
 URLCHECKER_TESTURL=your_test_host
+API_TOKEN=your_test_token
