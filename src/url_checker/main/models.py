@@ -318,6 +318,7 @@ class Analysis(Base):
                     "label": JobTypeCode(job.type_code).label,
                 },
                 "status": job.status,
+                "result_id": job.result.id if job.result else None,
                 "started_at": job.start_utc.isoformat() if job.start_utc else None,
                 "completed_at": job.end_utc.isoformat() if job.end_utc else None,
             }
